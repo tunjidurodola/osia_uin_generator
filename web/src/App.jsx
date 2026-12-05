@@ -47,7 +47,12 @@ const initMermaid = (isDark = false) => {
     startOnLoad: false,
     theme: 'base',
     themeVariables: isDark ? mermaidDarkTheme : mermaidLightTheme,
+    // Render labels as native SVG <text>, not HTML inside <foreignObject>.
+    // The SVG is passed through DOMPurify's svg profile, which strips
+    // <foreignObject>; with HTML labels every flowchart/state label vanished.
+    htmlLabels: false,
     flowchart: {
+      htmlLabels: false,
       curve: 'basis',
       padding: 20,
     },
