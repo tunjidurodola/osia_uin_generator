@@ -229,3 +229,29 @@ describe('S-2 authentication and route surface (HTTP)', () => {
     assert.equal(r.status, 403);
   });
 });
+
+describe('U4 persistent JWT signing key', () => {
+  test('an escaped single-line PKCS#8 key is used (kid = its thumbprint), stable across signer resets', async () => {
+    const crypto = await import('node:crypto');
+    const { calculateJwkThumbprint, exportJWK, decodeProtectedHeader } = await import('jose');
+    const { toJwt, resetSigner } = await import('../src/osia/representation.mjs');
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const expected = await calculateJwkThumbprint(await exportJWK(publicKey));
+    const prev = process.env.OSIA_SIGNING_KEY;
+    process.env.OSIA_SIGNING_KEY = pem.trim().replace(/\n/g, '\\n');
+    try {
+      const r = { uin: 'TESTUIN0001', mode: 'RANDOM', issuedAt: new Date().toISOString(), issuer: 'https://issuer.test', infiniteLifetime: true };
+      resetSigner();
+      const a = decodeProtectedHeader(await toJwt(r, 'txn-u4-1'));
+      resetSigner();
+      const b = decodeProtectedHeader(await toJwt(r, 'txn-u4-2'));
+      assert.equal(a.kid, expected);
+      assert.equal(b.kid, expected);
+      assert.equal(a.alg, 'ES256');
+    } finally {
+      if (prev === undefined) delete process.env.OSIA_SIGNING_KEY; else process.env.OSIA_SIGNING_KEY = prev;
+      resetSigner();
+    }
+  });
+});

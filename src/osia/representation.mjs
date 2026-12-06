@@ -16,7 +16,8 @@ let signer = null;
 
 async function getSigner() {
   if (signer) return signer;
-  const pem = process.env.OSIA_SIGNING_KEY;
+  // Accept a single-line PEM with escaped newlines (as OSIA_JWT_PUBLIC_KEY does).
+  const pem = process.env.OSIA_SIGNING_KEY ? process.env.OSIA_SIGNING_KEY.replace(/\\n/g, '\n') : '';
   let privateKey;
   let alg;
   let ephemeral = false;
