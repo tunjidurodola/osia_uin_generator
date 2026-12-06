@@ -14,6 +14,8 @@ const SAVED = { ...process.env };
 function withEnv(vars, fn) {
   const prev = { ...process.env };
   for (const k of Object.keys(process.env)) if (k.startsWith('SECTOR_SECRET_')) delete process.env[k];
+  // Config-affecting variables a deployment shell may carry: start each case clean.
+  for (const k of ['UIN_CORS_ORIGIN', 'UIN_ENABLE_CORS', 'UIN_SUPPORTED_SECTORS']) delete process.env[k];
   for (const [k, v] of Object.entries(vars)) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
