@@ -14,6 +14,7 @@ info:
     - P2: `GET /v1/keys`: verification keys for JWT representations
     - P3: `POST /v1/formats/{code}/preview`: dry-run a display format
     - P4: `POST /v1/sector-tokens/match`: confirm a sector token binding
+    - P5: `CID_HKDF_V2` SECTOR profile: derive sector tokens from a correlation identifier
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -188,6 +189,55 @@ components:
         - LUHN
         - DAMM
       default: ISO7064_MOD37_2
+
+    SectorProfileExtension:
+      description: |
+        Additional `GenerateRequest` properties for `mode: SECTOR` (P5). Merge into the 2.0.0
+        `GenerateRequest`; nothing else in it changes, and a request that omits `sectorProfile`
+        behaves exactly as in 2.0.0.
+
+        `HMAC_UIN_V1` (default) is the 2.0.0 derivation from `baseUIN`.
+
+        `CID_HKDF_V2` derives the token from a random 128-bit correlation identifier that the
+        authority holds in a register separate from the foundational one, never from the
+        foundational UIN. Compromise of a sector key together with a list of UINs therefore does
+        not relink a population; the correlation register is needed as well.
+
+            prk  = HMAC-SHA256(sector_secret, "pocketone:sector-key:" || sector)
+            info = lp("myid/sector-id/v2", correlationId, iaid, sector, generation, salt)
+            okm  = HKDF-Expand-SHA256(prk, info, 26)          (RFC 5869 section 2.3)
+            body = 13 characters of 0123456789ABCDEFGHJKMNPQRSTUVWXYZ by rejection sampling
+                   (bytes >= 231 skipped; byte mod 33)
+            id   = body || ISO7064_MOD1271_36(body)
+
+        `lp` prefixes each field with its length as 2 bytes, big-endian, so no choice of field
+        contents can shift a boundary and collide with a different tuple. If either check
+        character is outside the 33-character alphabet, `salt` is incremented from 0 and the
+        derivation repeats. The value is always 15 characters; `length`, `charset` and
+        `checksum` are fixed by the profile and a conflicting value is a 400.
+
+        Conformance vectors and an independent reference implementation:
+        `api/proposals/p5/`.
+      type: object
+      properties:
+        sectorProfile:
+          type: string
+          enum: [HMAC_UIN_V1, CID_HKDF_V2]
+          default: HMAC_UIN_V1
+        correlationId:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: 128-bit correlation identifier, lower-case hex. Required for `CID_HKDF_V2`; never logged or returned.
+        iaid:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,64}$'
+          description: Issuing authority identifier bound into the derivation. Required for `CID_HKDF_V2`.
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          default: 1
+          description: Rotation generation; a new generation gives a new, unlinked value.
 
     Jwk:
       type: object

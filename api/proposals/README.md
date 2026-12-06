@@ -1,12 +1,13 @@
 # Proposed OSIA UIN Interface 2.1 extensions
 
-[`uin-2.1-extensions.yaml`](uin-2.1-extensions.yaml) proposes four backward-compatible additions to the
+[`uin-2.1-extensions.yaml`](uin-2.1-extensions.yaml) proposes five backward-compatible additions to the
 OSIA UIN Interface 2.0.0 ([`../uin.yaml`](../uin.yaml)). They are proposals for discussion with the OSIA
 Technical Authority: nothing here is implemented, and no 2.0.0 operation or schema changes.
 
-Lint: `npx -y @redocly/cli@2 lint api/proposals/uin-2.1-extensions.yaml`. The file is valid, with one
-intentional `no-unused-components` warning: P1 amends the existing `ChecksumAlgorithm` component, which
-2.0.0 operations reference, so it has no new path in this file.
+Lint: `npx -y @redocly/cli@2 lint api/proposals/uin-2.1-extensions.yaml`. The file is valid, with two
+intentional `no-unused-components` warnings: P1 amends the existing `ChecksumAlgorithm` component and P5
+adds properties to the existing `GenerateRequest` (as `SectorProfileExtension`). 2.0.0 operations reference
+both, so neither has a new path in this file.
 
 ## P1: `ISO7064_MOD1271_36` check characters
 
@@ -60,8 +61,38 @@ register, without being handed the token again.
 limiting. Without these, one sector could test UINs against another sector's tokens and undo sector
 unlinkability.
 
+## P5: `CID_HKDF_V2` SECTOR profile
+
+**Gap.** 2.0.0 derives a sector token from the foundational UIN (`baseUIN`). Anyone who holds a sector key
+and a list of UINs can therefore recompute every token and relink a population across sectors. The
+derivation also joins its inputs with a delimiter, so the encoding is only unambiguous because today's
+inputs happen not to contain it.
+
+**Proposal.** Add an opt-in profile, `sectorProfile: CID_HKDF_V2`, that derives the token from a random
+128-bit correlation identifier (cID) held in a register separate from the foundational one. The
+foundational UIN never enters the derivation, so a sector key plus a UIN list is not enough: the
+correlation register is needed too, and compromising either alone relinks nothing. The HKDF input is
+length-prefixed and domain-labelled, characters are drawn by rejection sampling over the 33-character
+alphabet that excludes `I`, `L` and `O`, and the value carries `ISO7064_MOD1271_36` (P1), giving a fixed
+15-character identifier. Rotation is a `generation` counter: a new generation yields a new, unlinked value
+and leaves the old one valid until retired.
+
+**Compatibility.** Additive. `sectorProfile` defaults to `HMAC_UIN_V1`, which is the 2.0.0 behaviour
+unchanged, and `correlationId`, `iaid` and `generation` are rejected unless the new profile is selected.
+Mixing profiles (`baseUIN` with `CID_HKDF_V2`) is a 400. The profile depends on P1.
+
+**Security.** As with 2.0.0, SECTOR derivation requires an authenticated caller. `correlationId` and
+`iaid` are inputs only; they are never logged or returned. The cID must be drawn from a CSPRNG and stored
+only on the sectoral side, and the foundational side should hold it sealed (deterministic AEAD) so the
+two registers cannot be joined without the sealing key.
+
+**Verification.** `p5/sector-id-v2.json` holds known-answer vectors (check characters, sector tokens and
+a boundary-shift pair that the delimiter-joined encoding maps to the same value and this encoding does
+not). `p5/reference.mjs` is an independent reference implementation using only `node:crypto`:
+`node p5/reference.mjs check p5/sector-id-v2.json`. The keys in the vectors are published test keys.
+
 ## Out of scope
 
 The proposals do not touch identifier generation, entropy sources or key storage. They also leave the
-deterministic sector derivation in `src/osia/generator.mjs` unchanged, and do not specify how sector keys
-are provisioned.
+default sector derivation (`HMAC_UIN_V1`) unchanged, and do not specify how sector keys or the
+correlation register are provisioned.
