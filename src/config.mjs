@@ -100,9 +100,7 @@ const DEFAULT_CONFIG = {
   serverPort: 19020,
   serverHost: '0.0.0.0',
 
-  // Security
-  enableCors: true,
-  corsOrigin: '*',  // For dev only; restrict in production
+  // Security: CORS origins come from UIN_CORS_ORIGIN; '*' only in development/test
 
   // Logging
   logLevel: 'info'
@@ -118,6 +116,13 @@ const MIN_SECTOR_SECRET_BYTES = 32;
 /** Dev fallback secrets are permitted only for an explicit development or test run. */
 function insecureDevSecretsAllowed() {
   return ['development', 'test'].includes(process.env.NODE_ENV);
+}
+
+function parseCorsOrigins() {
+  if (process.env.UIN_ENABLE_CORS === 'false') return [];
+  const raw = process.env.UIN_CORS_ORIGIN;
+  if (raw === undefined || raw.trim() === '') return insecureDevSecretsAllowed() ? ['*'] : [];
+  return raw.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
 }
 
 function loadSectorSecrets() {
@@ -182,9 +187,9 @@ export function loadConfig() {
     serverPort: parseInt(process.env.PORT || process.env.UIN_PORT || DEFAULT_CONFIG.serverPort),
     serverHost: process.env.HOST || process.env.UIN_HOST || DEFAULT_CONFIG.serverHost,
 
-    // Security
-    enableCors: process.env.UIN_ENABLE_CORS !== 'false',
-    corsOrigin: process.env.UIN_CORS_ORIGIN || DEFAULT_CONFIG.corsOrigin,
+    // Security. CORS is an explicit origin allowlist. Outside development/test
+    // it is off unless UIN_CORS_ORIGIN names origins; '*' is refused there.
+    corsOrigins: parseCorsOrigins(),
 
     // Logging
     logLevel: process.env.LOG_LEVEL || process.env.UIN_LOG_LEVEL || DEFAULT_CONFIG.logLevel,
@@ -226,6 +231,20 @@ export function validateConfig(config) {
 
   if (Object.keys(config.sectorSecrets).length === 0) {
     throw new Error('At least one sector secret must be configured');
+  }
+
+  for (const origin of config.corsOrigins) {
+    if (origin === '*') {
+      if (!insecureDevSecretsAllowed()) {
+        throw new Error('UIN_CORS_ORIGIN=* is only allowed when NODE_ENV is development or test; list explicit origins');
+      }
+      continue;
+    }
+    let u;
+    try { u = new URL(origin); } catch { u = null; }
+    if (!u || !['https:', 'http:'].includes(u.protocol) || u.origin !== origin) {
+      throw new Error(`UIN_CORS_ORIGIN entry "${origin}" is not an origin (scheme://host[:port])`);
+    }
   }
 }
 

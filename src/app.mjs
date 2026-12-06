@@ -66,20 +66,23 @@ const generateLimiter = rateLimit({
   handler: limitHandler('Generation rate limit exceeded. Please try again later.')
 });
 
-// CORS configuration
+// CORS: explicit origin allowlist (config.corsOrigins). A matching Origin is
+// reflected with Vary: Origin; any other origin gets no CORS headers, so the
+// browser blocks the cross-origin read. '*' is only possible in dev/test.
 app.use((req, res, next) => {
-  const config = getConfig();
+  const origins = getConfig().corsOrigins;
+  if (origins.length === 0) return next();
 
-  if (config.enableCors) {
-    res.header('Access-Control-Allow-Origin', config.corsOrigin);
+  res.vary('Origin');
+  const origin = req.get('origin');
+  const allowed = origins.includes('*') ? '*' : (origin && origins.includes(origin) ? origin : null);
+  if (allowed) {
+    res.header('Access-Control-Allow-Origin', allowed);
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-    if (req.method === 'OPTIONS') {
-      return res.sendStatus(200);
-    }
+    res.header('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
-
   next();
 });
 

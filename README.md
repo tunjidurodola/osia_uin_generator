@@ -141,7 +141,7 @@ graph TB
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 24 LTS (`engines`: `>=24.11.0 <25`; Node 20 reached end of life on 2026-04-30)
 - PostgreSQL 15+ (17+ recommended)
 - PM2 (optional, for production)
 - HashiCorp Vault (optional, for secret management)
@@ -453,6 +453,7 @@ curl -s "$BASE/v1/uin/<uin>/audit?transactionId=$TXN" -H "Authorization: Bearer 
 | Variable | Description |
 |----------|-------------|
 | `OSIA_AUTH_MODE` | `required` (default): every call needs a valid token with the operation's scope. `optional`: local-demo mode; calls without a token are accepted, a presented token is still fully verified and its scopes enforced. Do not use `optional` on a public host |
+| `UIN_CORS_ORIGIN` | Comma-separated origins allowed to call the API from a browser (`https://app.example`). Default: none outside `NODE_ENV=development\|test` (same-origin deployments behind a reverse proxy need none). `*` is refused outside development/test. `UIN_ENABLE_CORS=false` disables CORS everywhere |
 | `OSIA_PUBLIC_OPERATIONS` | In `required` mode, comma- or space-separated operationIds callable without a token, e.g. `getHealth,getModes,getSectors,getCryptoStatus,listFormats,getFormat,generate,validate` for a public demo. Empty (default): none |
 | `OSIA_JWT_JWKS_URL` | Remote JWKS of the identity provider (RS256, PS256, ES256, ES384, EdDSA) |
 | `OSIA_JWT_PUBLIC_KEY` | Alternatively, a single SPKI PEM public key |

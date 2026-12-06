@@ -68,6 +68,34 @@ describe('S-1 sector secrets fail closed', () => {
   });
 });
 
+describe('H3 CORS is an explicit allowlist outside dev/test', () => {
+  test('production rejects a wildcard origin at startup', () => {
+    withEnv({ NODE_ENV: 'production', SECTOR_SECRET_HEALTH: STRONG, UIN_CORS_ORIGIN: '*' }, () => {
+      assert.throws(() => validateConfig(loadConfig()), /UIN_CORS_ORIGIN/);
+    });
+  });
+
+  test('production default: CORS disabled', () => {
+    withEnv({ NODE_ENV: 'production', SECTOR_SECRET_HEALTH: STRONG }, () => {
+      const c = loadConfig();
+      validateConfig(c);
+      assert.deepEqual(c.corsOrigins, []);
+    });
+  });
+
+  test('explicit origins are parsed and trailing slashes removed', () => {
+    withEnv({ NODE_ENV: 'production', SECTOR_SECRET_HEALTH: STRONG, UIN_CORS_ORIGIN: 'https://a.example/, https://b.example' }, () => {
+      assert.deepEqual(loadConfig().corsOrigins, ['https://a.example', 'https://b.example']);
+    });
+  });
+
+  test('a non-origin value is rejected', () => {
+    withEnv({ NODE_ENV: 'production', SECTOR_SECRET_HEALTH: STRONG, UIN_CORS_ORIGIN: 'https://a.example/path' }, () => {
+      assert.throws(() => validateConfig(loadConfig()), /UIN_CORS_ORIGIN/);
+    });
+  });
+});
+
 describe('S-2 authentication and route surface (HTTP)', () => {
   let server, base, token;
   before(async () => {
@@ -173,6 +201,24 @@ describe('S-2 authentication and route surface (HTTP)', () => {
     const b = await call('POST', `/v1/generate?${txn}`, { body: sectorReq, auth: t });
     assert.equal(a.status, 200);
     assert.equal(a.body.uin, b.body.uin);
+  });
+
+  test('CORS: allowed origin reflected with Vary; other origins get no ACAO', async () => {
+    const { resetConfig } = await import('../src/config.mjs');
+    process.env.UIN_CORS_ORIGIN = 'https://allowed.example';
+    resetConfig();
+    try {
+      const ok = await fetch(`${base}/health`, { headers: { origin: 'https://allowed.example' } });
+      assert.equal(ok.headers.get('access-control-allow-origin'), 'https://allowed.example');
+      assert.match(ok.headers.get('vary') || '', /Origin/i);
+      const bad = await fetch(`${base}/health`, { headers: { origin: 'https://evil.example' } });
+      assert.equal(bad.headers.get('access-control-allow-origin'), null);
+      const pre = await fetch(`${base}/v1/modes?${txn}`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'GET' } });
+      assert.equal(pre.headers.get('access-control-allow-origin'), null);
+    } finally {
+      delete process.env.UIN_CORS_ORIGIN;
+      resetConfig();
+    }
   });
 
   test('a token without the operation scope is rejected (403)', async () => {
