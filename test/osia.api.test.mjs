@@ -20,6 +20,10 @@ process.env.OSIA_AUTH_MODE = 'optional';
 delete process.env.OSIA_JWT_JWKS_URL;
 delete process.env.OSIA_JWT_PUBLIC_KEY;
 delete process.env.HSM_REQUIRE_HARDWARE;
+// Keep the suite hermetic when run from a shell that sourced a deployment .env.
+delete process.env.OSIA_PUBLIC_OPERATIONS;
+delete process.env.OSIA_JWT_AUDIENCE;
+delete process.env.UIN_CORS_ORIGIN;
 
 const { SignJWT, decodeProtectedHeader, importJWK, jwtVerify } = await import('jose');
 const { default: app } = await import('../src/app.mjs');
