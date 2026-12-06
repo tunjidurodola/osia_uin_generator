@@ -85,7 +85,14 @@ describe('S-2 authentication and route surface (HTTP)', () => {
     await new Promise((r) => server.once('listening', r));
     base = `http://127.0.0.1:${server.address().port}`;
   });
-  after(() => { server?.close(); Object.assign(process.env, SAVED); });
+  after(async () => {
+    server?.close();
+    // /health opens a pooled DB connection when a database is reachable; close
+    // it or the test process never exits.
+    const { closeDb } = await import('../src/db.mjs');
+    await closeDb();
+    Object.assign(process.env, SAVED);
+  });
 
   const txn = 'transactionId=security-test-0001';
   const call = async (method, path, { body, auth } = {}) => {
