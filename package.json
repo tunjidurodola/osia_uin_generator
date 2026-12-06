@@ -40,5 +40,8 @@
   },
   "overrides": {
     "qs": "~6.16.2"
+  },
+  "allowScripts": {
+    "pkcs11js@2.1.6": true
   }
 }
