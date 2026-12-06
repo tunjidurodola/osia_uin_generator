@@ -191,7 +191,7 @@ curl -X POST "http://localhost:19020/v1/generate?transactionId=install-check" \
 ### Tests
 
 ```bash
-npm test            # unit tests (legacy engine + OSIA v2 engine)
+npm test            # unit tests (legacy engine + OSIA v2 engine + S-1/S-2 security regressions)
 npm run test:db     # pool service integration tests (needs DB_*)
 npm run test:api    # OSIA /v1 contract tests; every response is checked against api/uin.yaml
                     # (set OSIA_TEST_REQUIRE_DB=1 to fail instead of skipping DB-backed cases)
@@ -452,7 +452,8 @@ curl -s "$BASE/v1/uin/<uin>/audit?transactionId=$TXN" -H "Authorization: Bearer 
 
 | Variable | Description |
 |----------|-------------|
-| `OSIA_AUTH_MODE` | `required` (default): every call needs a valid token with the operation's scope. `optional`: public-demo mode; calls without a token are accepted, a presented token is still fully verified and its scopes enforced |
+| `OSIA_AUTH_MODE` | `required` (default): every call needs a valid token with the operation's scope. `optional`: local-demo mode; calls without a token are accepted, a presented token is still fully verified and its scopes enforced. Do not use `optional` on a public host |
+| `OSIA_PUBLIC_OPERATIONS` | In `required` mode, comma- or space-separated operationIds callable without a token, e.g. `getHealth,getModes,getSectors,getCryptoStatus,listFormats,getFormat,generate,validate` for a public demo. Empty (default): none |
 | `OSIA_JWT_JWKS_URL` | Remote JWKS of the identity provider (RS256, PS256, ES256, ES384, EdDSA) |
 | `OSIA_JWT_PUBLIC_KEY` | Alternatively, a single SPKI PEM public key |
 | `OSIA_JWT_SECRET` | Alternatively, an HS256 shared secret (at least 32 bytes) |
@@ -460,6 +461,10 @@ curl -s "$BASE/v1/uin/<uin>/audit?transactionId=$TXN" -H "Authorization: Bearer 
 
 Failures return `401` (missing or invalid token) or `403` (missing scope) with an
 RFC 6750 `WWW-Authenticate` challenge.
+
+`SECTOR` derivation is never anonymous, in either mode and even when `generate` is a
+public operation: an unauthenticated caller who can derive sector tokens from chosen
+base UINs can link a person across sectors.
 
 ### Output representations
 
@@ -469,21 +474,12 @@ RFC 6750 `WWW-Authenticate` challenge.
 | `JWT` | Adds `jwt`: claims `iss`, `sub` (= UIN), `aud`, `iat`, `nbf`, `exp`, `jti`, `uin`, `mode`, `sector`, `txn`; signed with `OSIA_SIGNING_KEY` (PKCS#8 PEM, P-256 → ES256 or Ed25519 → EdDSA). The public key is carried in the `jwk` header. Without a configured key an ephemeral ES256 key is used for the life of the process |
 | `JSON_LD` | Adds `jsonLd`: a W3C Verifiable Credentials Data Model 2.0 document (unsecured) |
 
-### Legacy endpoints
+### Unversioned routes (removed)
 
-The original routes are kept for the web UI and existing integrations. They are not part
-of the OSIA interface and do not use the OSIA error envelope.
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/`, `/health`, `/crypto/status`, `/modes`, `/sectors` | Service information |
-| `POST` | `/generate`, `/validate`, `/batch` | Stateless generation and validation (lower-case mode names, `checksum: { enabled, algorithm }`) |
-| `POST` | `/hash/uin`, `/hash/uin/verify` | RIPEMD-160(SHA3-256(UIN + salt)) |
-| `GET` | `/pool/stats`, `/pool/peek` | Pool statistics and preview |
-| `POST` | `/pool/preassign`, `/pool/assign`, `/pool/revoke`, `/pool/retire` | Pool transitions |
-| `POST` | `/uin/pre-generate` | Pre-generation |
-| `GET` | `/uin/:uin`, `/uin/:uin/audit` | Raw pool record and audit rows |
-| `GET` `POST` `PUT` `DELETE` | `/formats`, `/formats/:id`, `/formats/preview` | Format administration |
+The original pre-OSIA routes (`/generate`, `/pool/*`, `/formats*`, `/uin/*`, `/hash/*`,
+`/crypto/status`, …) were unauthenticated and have been removed; every operation is served
+only under `/v1`. `GET /health` remains as an unauthenticated liveness probe and reports
+only service and database status.
 
 ---
 
@@ -641,7 +637,10 @@ HSM_SLOT=0
 HSM_PIN=<hsm-pin>
 HSM_KEY_LABEL=osia-sector-key
 
-# Sector Secrets (if not using Vault)
+# Sector Secrets (if not using Vault). Outside NODE_ENV=development|test the
+# service refuses to start without them, and rejects any secret shorter than
+# 32 bytes or equal to a published dev secret. Generate with e.g.
+#   openssl rand -base64 32
 SECTOR_SECRET_HEALTH=<32+ byte secret>
 SECTOR_SECRET_TAX=<32+ byte secret>
 # ... etc

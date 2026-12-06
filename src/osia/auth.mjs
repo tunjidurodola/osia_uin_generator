@@ -8,6 +8,14 @@
  *                       a token that is presented is still fully verified and
  *                       its scopes enforced
  *
+ * OSIA_PUBLIC_OPERATIONS  (required mode only) space- or comma-separated
+ *                       operationIds that may be called without a token, e.g.
+ *                       "getModes getSectors generate". Empty = none.
+ *
+ * SECTOR derivation is never anonymous, in either mode: an unauthenticated
+ * caller who can derive sector tokens from chosen base UINs can link any
+ * person across sectors (see requireAuthenticated).
+ *
  * Token verification (one of):
  *   OSIA_JWT_JWKS_URL    remote JWKS (RS256, PS256, ES256, EdDSA)
  *   OSIA_JWT_PUBLIC_KEY  SPKI PEM public key
@@ -79,12 +87,17 @@ function scopesOf(payload) {
  * Authenticate the request and enforce the operation's scopes.
  * @returns {Promise<{subject: string, anonymous: boolean}>}
  */
-export async function authenticate(req, requiredScopes) {
+export function publicOperations() {
+  return new Set(String(process.env.OSIA_PUBLIC_OPERATIONS || '').split(/[\s,]+/).filter(Boolean));
+}
+
+export async function authenticate(req, requiredScopes, operationId) {
   const header = req.get('authorization');
   const scopeList = requiredScopes.join(' ');
 
   if (!header) {
     if (authMode() === 'optional') return { subject: 'anonymous', anonymous: true };
+    if (operationId && publicOperations().has(operationId)) return { subject: 'anonymous', anonymous: true };
     throw new OsiaError(401, 'Bearer token required', challenge(null, null, scopeList));
   }
 
@@ -112,4 +125,13 @@ export async function authenticate(req, requiredScopes) {
   }
 
   return { subject: String(payload.sub || payload.client_id || 'unknown').slice(0, 128), anonymous: false };
+}
+
+/**
+ * Refuse an operation variant that must never run anonymously, even when the
+ * operation itself is public (e.g. SECTOR mode of generate).
+ */
+export function requireAuthenticated(ctx, reason, scopes = []) {
+  if (ctx && ctx.anonymous === false) return;
+  throw new OsiaError(401, reason, challenge(null, null, scopes.join(' ') || null));
 }

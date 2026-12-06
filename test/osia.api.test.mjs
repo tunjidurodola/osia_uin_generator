@@ -7,6 +7,7 @@
  * unless OSIA_TEST_REQUIRE_DB=1, in which case they fail.
  */
 
+import './_test-env.mjs';
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
@@ -296,8 +297,9 @@ describe('generation', () => {
 
   test('SECTOR tokens are stable and never echo the base UIN', async () => {
     const body = { mode: 'SECTOR', sector: 'health', baseUIN: 'K7M2-QX9P-4RTA-8WZC' };
-    const a = await call('POST', '/generate', { body });
-    const b = await call('POST', '/generate', { body });
+    const bearer = await token('uin.generate');
+    const a = await call('POST', '/generate', { body, token: bearer });
+    const b = await call('POST', '/generate', { body, token: bearer });
     assert.equal(a.status, 200);
     contract('generate', a);
     assert.equal(a.body.uin, b.body.uin);
@@ -335,7 +337,9 @@ describe('generation', () => {
   };
   for (const [name, body] of Object.entries(rejected)) {
     test(`400 for ${name}`, async () => {
-      const res = await call('POST', '/generate', { body });
+      // SECTOR is never anonymous (linkage oracle), so its validation cases authenticate.
+      const bearer = body.mode === 'SECTOR' ? await token('uin.generate') : undefined;
+      const res = await call('POST', '/generate', { body, token: bearer });
       assert.equal(res.status, 400, JSON.stringify(res.body));
       contract('generate', res);
     });
@@ -605,8 +609,14 @@ describe('routing', () => {
     assert.deepEqual(Object.keys(res.body).sort(), ['code', 'message']);
   });
 
-  test('legacy routes remain available for the web UI', async () => {
+  test('the unauthenticated pre-OSIA routes are gone', async () => {
     const res = await fetch(`${base}/modes`);
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 404);
+  });
+
+  test('anonymous SECTOR derivation is refused (401) even in optional mode', async () => {
+    const res = await call('POST', '/generate', { body: { mode: 'SECTOR', sector: 'health', baseUIN: 'K7M2-QX9P-4RTA-8WZC' } });
+    assert.equal(res.status, 401);
+    contract('generate', res);
   });
 });

@@ -12,7 +12,7 @@ import { getConfig } from '../config.mjs';
 import { getStatus as getCryptoStatus } from '../cryptoService.mjs';
 import { testConnection } from '../db.mjs';
 import { getSpec, formatErrors } from './spec.mjs';
-import { authenticate } from './auth.mjs';
+import { authenticate, requireAuthenticated } from './auth.mjs';
 import { OsiaError, badRequest, sendOsiaError } from './errors.mjs';
 import { generateIdentifier, resolveLifecycle, integrityHash, EntropyCollector, DEFAULT_LENGTH } from './generator.mjs';
 import { formatForResponse, listFormats, getFormatConfig, createFormatConfig, updateFormatConfig, deleteFormatConfig } from './formats.mjs';
@@ -69,7 +69,7 @@ function operation(operationId, handler, { status = 200 } = {}) {
 
   return async (req, res) => {
     try {
-      const identity = await authenticate(req, op.scopes);
+      const identity = await authenticate(req, op.scopes, operationId);
 
       const query = { ...req.query };
       if (op.query && !op.query(query)) {
@@ -94,7 +94,7 @@ function operation(operationId, handler, { status = 200 } = {}) {
         throw badRequest('this operation does not accept a request body');
       }
 
-      const ctx = { subject: identity.subject, transactionId: query.transactionId };
+      const ctx = { subject: identity.subject, anonymous: identity.anonymous, transactionId: query.transactionId };
       const result = await handler({ query, params, body, ctx, req });
 
       if (status === 204) return res.status(204).end();
@@ -186,6 +186,9 @@ export function createOsiaRouter({ generateLimiter } = {}) {
   }));
 
   router.post('/generate', ...gen, operation('generate', async ({ body, ctx }) => {
+    if (body.mode === 'SECTOR') {
+      requireAuthenticated(ctx, 'SECTOR derivation requires an authenticated caller', ['uin.generate']);
+    }
     const lifecycle = resolveLifecycle(body);
     const result = await generateIdentifier(body);
     return buildGenerateResponse(body, result, lifecycle, new Date().toISOString(), ctx);

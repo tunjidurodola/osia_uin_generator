@@ -8,7 +8,7 @@
     "node": ">=20.20.0 <21"
   },
   "scripts": {
-    "test": "node src/test.mjs && node --test test/osia.unit.test.mjs",
+    "test": "node src/test.mjs && node --test test/osia.unit.test.mjs test/security.unit.test.mjs",
     "test:db": "node src/testDb.mjs",
     "test:api": "node --test test/osia.api.test.mjs",
     "lint:api": "npx -y @redocly/cli@2 lint api/uin.yaml",
