@@ -1284,12 +1284,13 @@ POST /v1/uin/status?transactionId=death-2071-000456
     Note over HS,HMAC: Derive Health Sector Token
 
     HS->>API: POST /v1/generate {mode: SECTOR, sector: health, baseUIN}
-    API->>HMAC: HMAC(key_health, sector || UIN || counter)
+    API->>API: Canonicalise baseUIN
+    API->>HMAC: HMAC(K_health, NUL-joined: osia-uin-sector-token/v1, health, UIN, counter)
     HMAC-->>API: Derived token bytes
-    API->>API: Map to charset, append check character
+    API->>API: Rejection-sample onto charset, append check character(s)
     API-->>HS: {uin: <health token>, sector: health}
 
-    Note over HS,HMAC: Token is unlinkable to foundational UIN`}
+    Note over HS,HMAC: Deterministic per (UIN, sector). Not linkable across sectors without the sector keys`}
               />
             </article>
           )}
@@ -1348,33 +1349,35 @@ POST /v1/uin/status?transactionId=death-2071-000456
               <MermaidDiagram
                 title="HMAC Token Derivation Flow"
                 chart={`flowchart LR
-    subgraph "Input"
-        UIN[Foundational UIN]
-        SECTOR[Sector Name]
-        SECRET[Sector Secret]
-        SALT[Random Salt]
+    subgraph IN["Inputs"]
+        UIN["Base UIN<br/>(canonicalised)"]
+        SECTOR["Sector code"]
+        KEY["Per-sector key<br/>K_sector"]
+        CTR["Block counter<br/>i = 0, 1, ..."]
     end
 
-    subgraph "Process"
-        CONCAT[Concatenate]
-        HMAC[HMAC-SHA256]
-        ENCODE[Base Encode]
+    subgraph P["Deterministic derivation"]
+        MSG["Domain-separated message, NUL-separated<br/>osia-uin-sector-token/v1, sector, UIN, i"]
+        HMAC["HMAC-SHA256<br/>(K_sector, message)"]
+        RS["Rejection sampling<br/>onto the charset"]
+        CHK["Append check<br/>character(s)"]
     end
 
-    subgraph "Output"
-        TOKEN[Sector Token]
+    subgraph OUT["Output"]
+        TOKEN["Sector token<br/>same UIN + sector = same token"]
     end
 
-    UIN --> CONCAT
-    SECTOR --> CONCAT
-    SALT --> CONCAT
-    CONCAT --> HMAC
-    SECRET --> HMAC
-    HMAC --> ENCODE
-    ENCODE --> TOKEN
+    UIN --> MSG
+    SECTOR --> MSG
+    CTR --> MSG
+    MSG --> HMAC
+    KEY --> HMAC
+    HMAC --> RS
+    RS --> CHK
+    CHK --> TOKEN
 
-    style SECRET fill:#ff6b6b,color:#fff
-    style TOKEN fill:#51cf66,color:#fff`}
+    style KEY fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
+    style TOKEN fill:#15803d,stroke:#14532d,color:#ffffff`}
               />
 
               <h2>{t('docs.security.bestPractices.title')}</h2>
