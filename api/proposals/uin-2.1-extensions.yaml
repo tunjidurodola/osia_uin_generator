@@ -1,0 +1,296 @@
+openapi: 3.0.0
+info:
+  title: OSIA UIN Interface 2.1 (proposed extensions)
+  version: 2.1.0-proposal
+  description: |
+    Proposed, backward-compatible additions to the OSIA UIN Interface 2.0.0
+    (`api/uin.yaml`). Nothing here is implemented. Every 2.0.0 operation and
+    schema is unchanged; this document only adds.
+
+    Rationale, compatibility and security notes for each proposal are in
+    `api/proposals/README.md`.
+
+    - P1: `ISO7064_MOD1271_36` check-character algorithm
+    - P2: `GET /v1/keys`: verification keys for JWT representations
+    - P3: `POST /v1/formats/{code}/preview`: dry-run a display format
+    - P4: `POST /v1/sector-tokens/match`: confirm a sector token binding
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://uin.com
+tags:
+  - name: metadata
+    description: Service metadata and verification keys
+  - name: formats
+    description: Display-format registry
+  - name: use
+    description: Identifier use by relying parties
+paths:
+  /v1/keys:
+    get:
+      summary: Verification keys for JWT representations (P2)
+      description: |
+        Returns the JSON Web Key Set (RFC 7517) holding the public keys that sign
+        `GenerateResponse.jwt` (`outputFormat: JWT`). The `kid` in each JWT's
+        protected header MUST identify a key in this set. Keys that have been
+        retired but still verify unexpired JWTs MUST remain in the set until the
+        last such JWT expires. Only public key parameters are returned.
+
+        The set is public key material, so the operation does not require a
+        bearer token; implementations MAY require `uin.metadata`.
+      operationId: getVerificationKeys
+      tags:
+        - metadata
+      security: []
+      parameters:
+        - $ref: '../uin.yaml#/components/parameters/TransactionId'
+      responses:
+        '200':
+          description: JSON Web Key Set
+          headers:
+            Cache-Control:
+              description: Caching policy for the key set, e.g. `max-age=3600`
+              schema:
+                type: string
+          content:
+            application/jwk-set+json:
+              schema:
+                $ref: '#/components/schemas/JwkSet'
+        '400':
+          $ref: '../uin.yaml#/components/responses/BadRequest'
+        '500':
+          $ref: '../uin.yaml#/components/responses/UnexpectedError'
+        '503':
+          description: No signing key is configured, so no JWT representation can be verified
+          content:
+            application/json:
+              schema:
+                $ref: '../uin.yaml#/components/schemas/Error'
+
+  /v1/formats/{code}/preview:
+    post:
+      summary: Preview a display format without persisting it (P3)
+      description: |
+        Applies a display format to a sample identifier and returns the result.
+        Nothing is stored. With an empty body the registered format `{code}` is
+        applied; with a `format` the candidate configuration is applied, so a
+        change can be checked before `PUT /v1/formats/{code}`.
+      operationId: previewFormat
+      tags:
+        - formats
+      security:
+        - BearerAuth:
+            - uin.metadata
+      parameters:
+        - $ref: '../uin.yaml#/components/parameters/TransactionId'
+        - $ref: '../uin.yaml#/components/parameters/FormatCodeParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormatPreviewRequest'
+      responses:
+        '200':
+          description: Formatted sample
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormatPreviewResponse'
+        '400':
+          $ref: '../uin.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../uin.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../uin.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../uin.yaml#/components/responses/NotFound'
+        '500':
+          $ref: '../uin.yaml#/components/responses/UnexpectedError'
+
+  /v1/sector-tokens/match:
+    post:
+      summary: Confirm that a sector token was derived from a base UIN (P4)
+      description: |
+        Re-derives the sector token for (`baseUIN`, `sector`) and compares it with
+        `token` in constant time. Returns only a boolean: neither the derived
+        token nor any other sector's token is disclosed.
+
+        This operation is a linkage oracle. Implementations MUST:
+        - require the dedicated scope `uin.sector.match`;
+        - accept a request only when `sector` is a sector the caller's token is
+          authorised for (for example a `sector` claim), so one sector cannot
+          probe another;
+        - write an audit event for every call, matched or not;
+        - rate-limit per caller.
+      operationId: matchSectorToken
+      tags:
+        - use
+      security:
+        - BearerAuth:
+            - uin.sector.match
+      parameters:
+        - $ref: '../uin.yaml#/components/parameters/TransactionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectorTokenMatchRequest'
+      responses:
+        '200':
+          description: Comparison result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectorTokenMatchResponse'
+        '400':
+          $ref: '../uin.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../uin.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../uin.yaml#/components/responses/Forbidden'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '../uin.yaml#/components/schemas/Error'
+        '500':
+          $ref: '../uin.yaml#/components/responses/UnexpectedError'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        As in 2.0.0, plus one proposed scope:
+        `uin.sector.match`: confirm sector-token bindings (P4).
+  schemas:
+    ChecksumAlgorithm:
+      description: |
+        2.0.0 `ChecksumAlgorithm` plus one proposed value (P1).
+
+        `ISO7064_MOD1271_36`: ISO/IEC 7064 pure system MOD 1271-36. Two check
+        characters from 0-9, A-Z are appended; the complete string, read as a
+        base-36 integer, is congruent to 1 modulo 1271. Example: body
+        `7K3QX9P2M4R8T6WZ` gives check characters `5W`.
+      type: string
+      enum:
+        - NONE
+        - ISO7064
+        - ISO7064_MOD37_2
+        - ISO7064_MOD97_10
+        - ISO7064_MOD1271_36
+        - LUHN
+        - DAMM
+      default: ISO7064_MOD37_2
+
+    Jwk:
+      type: object
+      description: Public JSON Web Key (RFC 7517). Private parameters MUST NOT be present.
+      required:
+        - kty
+        - kid
+      properties:
+        kty:
+          type: string
+          enum: [EC, OKP, RSA]
+        kid:
+          type: string
+          maxLength: 128
+        use:
+          type: string
+          enum: [sig]
+        alg:
+          type: string
+          enum: [ES256, ES384, EdDSA, PS256, RS256]
+        crv:
+          type: string
+          example: P-256
+        x:
+          type: string
+        y:
+          type: string
+        n:
+          type: string
+        e:
+          type: string
+      additionalProperties: true
+
+    JwkSet:
+      type: object
+      required:
+        - keys
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Jwk'
+
+    FormatPreviewRequest:
+      type: object
+      required:
+        - uin
+      properties:
+        uin:
+          type: string
+          maxLength: 192
+          description: Sample identifier to format. Use synthetic values only.
+          example: 7K3QX9P2M4R8T6WZ5W
+        format:
+          $ref: '../uin.yaml#/components/schemas/FormatConfigUpdate'
+      additionalProperties: false
+
+    FormatPreviewResponse:
+      type: object
+      required:
+        - raw
+        - formatted
+        - code
+      properties:
+        code:
+          type: string
+          maxLength: 64
+        raw:
+          type: string
+          maxLength: 192
+        formatted:
+          type: string
+          maxLength: 384
+          example: 7K3Q-X9P2-M4R8-T6WZ-5W
+        persisted:
+          type: boolean
+          enum: [false]
+          description: Always false; previews are never stored.
+
+    SectorTokenMatchRequest:
+      type: object
+      required:
+        - baseUIN
+        - sector
+        - token
+      properties:
+        baseUIN:
+          type: string
+          maxLength: 128
+        sector:
+          type: string
+          maxLength: 32
+        token:
+          type: string
+          maxLength: 128
+      additionalProperties: false
+
+    SectorTokenMatchResponse:
+      type: object
+      required:
+        - match
+      properties:
+        match:
+          type: boolean
+      additionalProperties: false
