@@ -4,6 +4,12 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
+
+// SIA booking page. The previously used handle (calendly.com/secureidentityalliance)
+// returned 404 on 2026-12-06: a dangling handle anyone could register and use to
+// collect booking details from this site. Scheduling stays hidden until SIA confirms
+// its real URL; set it here (https://calendly.com/<handle>) to re-enable.
+const SIA_CALENDLY_URL = '';
 import './SupportPage.css';
 
 const API_BASE = '/api/assistant';
@@ -146,11 +152,9 @@ export default function SupportPage() {
   const [sessionId, setSessionId] = useState(null);
   const [expandedFaq, setExpandedFaq] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [calendlyLoaded, setCalendlyLoaded] = useState(false);
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
-  const calendlyRef = useRef(null);
 
   // Welcome message
   useEffect(() => {
@@ -180,34 +184,6 @@ How can I assist you today?`,
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
-
-  // Load Calendly script
-  useEffect(() => {
-    if (activeSection === 'schedule' && !calendlyLoaded) {
-      const script = document.createElement('script');
-      script.src = 'https://assets.calendly.com/assets/external/widget.js';
-      script.async = true;
-      script.onload = () => {
-        setCalendlyLoaded(true);
-        // Initialize Calendly widget
-        if (window.Calendly && calendlyRef.current) {
-          window.Calendly.initInlineWidget({
-            url: 'https://calendly.com/secureidentityalliance',
-            parentElement: calendlyRef.current,
-            prefill: {},
-            utm: {}
-          });
-        }
-      };
-      document.body.appendChild(script);
-
-      // Load Calendly CSS
-      const link = document.createElement('link');
-      link.href = 'https://assets.calendly.com/assets/external/widget.css';
-      link.rel = 'stylesheet';
-      document.head.appendChild(link);
-    }
-  }, [activeSection, calendlyLoaded]);
 
   // Send message
   const sendMessage = async (messageText) => {
@@ -324,6 +300,7 @@ How can I assist you today?`,
           <span className="nav-icon">📚</span>
           Knowledge Base
         </button>
+{SIA_CALENDLY_URL && (
         <button
           className={`support-nav-btn ${activeSection === 'schedule' ? 'active' : ''}`}
           onClick={() => setActiveSection('schedule')}
@@ -331,6 +308,7 @@ How can I assist you today?`,
           <span className="nav-icon">📅</span>
           Schedule Consultation
         </button>
+        )}
         <button
           className={`support-nav-btn ${activeSection === 'contact' ? 'active' : ''}`}
           onClick={() => setActiveSection('contact')}
@@ -500,7 +478,7 @@ How can I assist you today?`,
         )}
 
         {/* Schedule Consultation Section */}
-        {activeSection === 'schedule' && (
+        {activeSection === 'schedule' && SIA_CALENDLY_URL && (
           <div className="schedule-section">
             <div className="schedule-header">
               <h2>Schedule a Consultation</h2>
@@ -525,7 +503,7 @@ How can I assist you today?`,
                   <li>API integration planning</li>
                 </ul>
                 <a
-                  href="https://calendly.com/secureidentityalliance/technical-assessment"
+                  href={`${SIA_CALENDLY_URL}/technical-assessment`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="schedule-btn"
@@ -553,7 +531,7 @@ How can I assist you today?`,
                   <li>Security assessment</li>
                 </ul>
                 <a
-                  href="https://calendly.com/secureidentityalliance/implementation-planning"
+                  href={`${SIA_CALENDLY_URL}/implementation-planning`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="schedule-btn primary"
@@ -581,7 +559,7 @@ How can I assist you today?`,
                   <li>Compliance mapping (GDPR, etc.)</li>
                 </ul>
                 <a
-                  href="https://calendly.com/secureidentityalliance/security-review"
+                  href={`${SIA_CALENDLY_URL}/security-review`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="schedule-btn"
@@ -594,17 +572,17 @@ How can I assist you today?`,
             {/* Calendly Embed */}
             <div className="calendly-embed">
               <h3>Or choose a time below</h3>
-              <div
-                ref={calendlyRef}
+              {/* Cross-origin iframe, not Calendly's widget.js: third-party code must not
+                  run on this origin, where the operator token lives in sessionStorage. */}
+              <iframe
                 className="calendly-inline-widget"
-                style={{ minWidth: '320px', height: '700px' }}
-              >
-                {!calendlyLoaded && (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-secondary)' }}>
-                    Loading calendar...
-                  </div>
-                )}
-              </div>
+                title="Schedule a meeting with the Secure Identity Alliance"
+                src={`${SIA_CALENDLY_URL}?embed_type=Inline&hide_gdpr_banner=1`}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+                referrerPolicy="strict-origin-when-cross-origin"
+                loading="lazy"
+                style={{ width: '100%', minWidth: '320px', height: '700px', border: 0 }}
+              />
             </div>
           </div>
         )}

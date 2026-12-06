@@ -277,7 +277,8 @@ function OperatorAccess() {
     </form>
   );
 }
-const OSIA_LOGO_URL = 'https://mma.prnewswire.com/media/2394623/OSIA_Logo.jpg';
+// Self-hosted: no third-party image origin in the CSP.
+const OSIA_LOGO_URL = '/logos/osia.jpg';
 
 // Tab component
 function TabButton({ active, onClick, children }) {
