@@ -2,6 +2,7 @@
  * Unit tests for the OSIA v2 engine (no database required).
  */
 
+import './_test-env.mjs';
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mod37_2, mod97_10, luhn, damm, computeCheck, verifyCheck } from '../src/osia/checksum.mjs';
@@ -12,6 +13,7 @@ import { safeFullMatch } from '../src/osia/safeRegex.mjs';
 import { groupUin } from '../src/osia/formats.mjs';
 import { getSpec } from '../src/osia/spec.mjs';
 import { computeIso7064 } from '../src/checksum.mjs';
+
 
 describe('check-character algorithms (vectors cross-checked with python-stdnum)', () => {
   const vectors = [

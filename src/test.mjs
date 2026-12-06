@@ -3,12 +3,14 @@
  * Comprehensive tests for all modules and generation modes
  */
 
+import '../test/_test-env.mjs';
 import { generateUin, validateUin } from './uinGenerator.mjs';
 import { computeModN, computeIso7064, appendChecksum, verifyChecksum } from './checksum.mjs';
 import { deriveSectorToken, verifySectorToken, deriveDeterministicSectorToken } from './sectorToken.mjs';
 import { getConfig, parseCharset, excludeAmbiguous, CHARSETS } from './config.mjs';
 import { HsmClient } from './hsm.mjs';
 import { VaultClient } from './vault.mjs';
+
 
 /**
  * Test utilities

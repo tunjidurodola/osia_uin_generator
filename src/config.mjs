@@ -113,6 +113,13 @@ const DEFAULT_CONFIG = {
  * Format: SECTOR_SECRET_<SECTOR_NAME>=<secret>
  * @returns {object} Map of sector to secret
  */
+const MIN_SECTOR_SECRET_BYTES = 32;
+
+/** Dev fallback secrets are permitted only for an explicit development or test run. */
+function insecureDevSecretsAllowed() {
+  return ['development', 'test'].includes(process.env.NODE_ENV);
+}
+
 function loadSectorSecrets() {
   const secrets = {};
   const prefix = 'SECTOR_SECRET_';
@@ -124,9 +131,25 @@ function loadSectorSecrets() {
     }
   }
 
-  // Provide default dev secrets if none configured (INSECURE - dev only!)
+  // The development fallback secrets are published in this repository, so any
+  // token derived from them can be recomputed by anyone holding the base UIN.
+  // They are only ever used when NODE_ENV is explicitly development or test;
+  // everywhere else (including an unset NODE_ENV) the service fails closed.
+  if (!insecureDevSecretsAllowed()) {
+    for (const [sector, secret] of Object.entries(secrets)) {
+      const name = `${prefix}${sector.toUpperCase()}`;
+      if (Buffer.byteLength(secret, 'utf8') < MIN_SECTOR_SECRET_BYTES) {
+        throw new Error(`${name} must be at least ${MIN_SECTOR_SECRET_BYTES} bytes of key material`);
+      }
+      if (/^dev-secret-|DO-NOT-USE/i.test(secret)) {
+        throw new Error(`${name} is a published development secret and must not be used`);
+      }
+    }
+    return secrets;
+  }
+
   if (Object.keys(secrets).length === 0) {
-    console.warn('WARNING: No sector secrets found in environment. Using default dev secrets (INSECURE).');
+    console.warn(`WARNING: No sector secrets found; NODE_ENV=${process.env.NODE_ENV} so using the published dev secrets (INSECURE).`);
     DEFAULT_CONFIG.supportedSectors.forEach(sector => {
       secrets[sector] = `dev-secret-${sector}-DO-NOT-USE-IN-PRODUCTION`;
     });
