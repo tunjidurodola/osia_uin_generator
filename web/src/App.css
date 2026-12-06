@@ -174,6 +174,55 @@ body {
   align-items: center;
 }
 
+.operator-access,
+.operator-access-form button {
+  background: rgba(255,255,255,0.15);
+  border: 1px solid rgba(255,255,255,0.3);
+  color: var(--white);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.operator-access:hover,
+.operator-access-form button:hover:not(:disabled) {
+  background: rgba(255,255,255,0.25);
+}
+
+.operator-access.active {
+  background: rgba(255,255,255,0.28);
+  border-color: rgba(255,255,255,0.6);
+}
+
+.operator-access-form {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.operator-access-form input {
+  width: 14rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid rgba(255,255,255,0.4);
+  border-radius: var(--radius-sm);
+  background: rgba(0,0,0,0.2);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.operator-access-form input::placeholder {
+  color: rgba(255,255,255,0.7);
+}
+
+.operator-access-form button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .theme-toggle:hover {
   background: rgba(255,255,255,0.25);
 }

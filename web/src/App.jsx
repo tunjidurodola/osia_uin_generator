@@ -146,24 +146,136 @@ function MermaidDiagram({ chart, title }) {
 
 const API_BASE_URL = '/api';
 
-// OSIA UIN Interface v2 call: adds a fresh transactionId and turns an OSIA
-// { code, message } error into a thrown Error.
+// Operator bearer token for the OSIA /v1 API. Held in sessionStorage only, so
+// it is gone when the tab closes; never written to localStorage or a cookie.
+const OPERATOR_TOKEN_KEY = 'osia.operatorToken';
+function getOperatorToken() {
+  try { return sessionStorage.getItem(OPERATOR_TOKEN_KEY) || ''; } catch { return ''; }
+}
+function setOperatorToken(value) {
+  try {
+    if (value) sessionStorage.setItem(OPERATOR_TOKEN_KEY, value);
+    else sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+  } catch { /* storage unavailable: token stays unset */ }
+  window.dispatchEvent(new Event('osia-operator-token'));
+}
+
+// OSIA UIN Interface v2 call: adds a fresh transactionId and the operator
+// token (if any) and turns an OSIA { code, message } error into a thrown Error.
 async function osiaRequest(method, path, { query = {}, body } = {}) {
   const params = new URLSearchParams({ transactionId: `web-${crypto.randomUUID()}` });
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
   }
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = getOperatorToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${API_BASE_URL}/v1${path}?${params}`, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body !== undefined ? JSON.stringify(body) : undefined
   });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.message || `Request failed (${response.status})`);
+    const message = data?.message || `Request failed (${response.status})`;
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(`${message}. This operation needs an operator token (Operator access, top right).`);
+    }
+    throw new Error(message);
   }
   return data;
+}
+
+// ─── Web form → OSIA GenerateRequest ─────────────────────────────────────
+const UI_CHARSETS = {
+  'A-Z0-9': { charset: 'ALPHANUMERIC' },
+  '0-9': { charset: 'NUMERIC' },
+  safe: { charset: 'ALPHABETIC', excludeAmbiguous: true },
+  hex: { charset: 'HEXADECIMAL' }
+};
+const UI_CHECKSUMS = { iso7064: 'ISO7064', iso7064mod97: 'ISO7064_MOD97_10', luhn: 'LUHN' };
+const CHECK_GROUP = { ISO7064: '[0-9A-Z*]{1}', ISO7064_MOD97_10: '[0-9]{2}', LUHN: '[0-9]{1}' };
+// Template letters map to administrative (non-personal) STRUCTURED attributes.
+const TEMPLATE_GROUPS = {
+  R: { name: 'regionCode', cls: '[0-9A-Z]' },
+  Y: { name: 'registrationYear', cls: '[0-9]' },
+  F: { name: 'officeCode', cls: '[0-9A-Z]' }
+};
+
+/** Convert a template such as RR-YYYY-FFF-NNNNN into an OSIA STRUCTURED pattern. */
+function templateToStructured(template, values, checksum) {
+  let pattern = '';
+  let randoms = 0;
+  const attributes = {};
+  for (const [run] of template.matchAll(/([RYFN])\1*|[^RYFN]/g)) {
+    const group = TEMPLATE_GROUPS[run[0]];
+    if (run[0] === 'N') {
+      pattern += `(?<random${++randoms}>[0-9]{${run.length}})`;
+    } else if (group) {
+      pattern += `(?<${group.name}>${group.cls}{${run.length}})`;
+      attributes[group.name] = values[run[0]];
+    } else {
+      pattern += /[[\](){}*+?|.^$\\]/.test(run) ? `\\${run}` : run;
+    }
+  }
+  if (checksum !== 'NONE') pattern += `-(?<checksum>${CHECK_GROUP[checksum]})`;
+  return { pattern, attributes };
+}
+
+/** Map an OSIA GenerateResponse onto the shape the result panel renders. */
+function fromGenerateResponse(r, uiMode) {
+  return {
+    value: r.uin,
+    mode: uiMode,
+    sector: r.sector,
+    checksum: { used: Boolean(r.checksum) && r.checksum !== 'NONE', algorithm: r.checksum },
+    hash_rmd160: r.integrityHash,
+    provenance: r.entropy
+      ? { hardware: r.entropy.hardware, source: r.entropy.source, fipsLevel: r.entropy.fipsLevel }
+      : undefined
+  };
+}
+
+/** Header control: enter or clear the operator bearer token for this tab. */
+function OperatorAccess() {
+  const [token, setToken] = useState(getOperatorToken());
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  useEffect(() => {
+    const sync = () => setToken(getOperatorToken());
+    window.addEventListener('osia-operator-token', sync);
+    return () => window.removeEventListener('osia-operator-token', sync);
+  }, []);
+  if (token) {
+    return (
+      <button type="button" className="operator-access active" onClick={() => setOperatorToken('')}
+        title="Operator token held for this browser tab only. Click to sign out.">
+        Operator · sign out
+      </button>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" className="operator-access" onClick={() => setOpen(true)}>
+        Operator access
+      </button>
+    );
+  }
+  return (
+    <form className="operator-access-form" onSubmit={(e) => {
+      e.preventDefault();
+      setOperatorToken(draft.trim());
+      setDraft('');
+      setOpen(false);
+    }}>
+      <input type="password" autoComplete="off" spellCheck="false" placeholder="Bearer token"
+        aria-label="Operator bearer token" value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
+      <button type="submit" disabled={!draft.trim()}>Use</button>
+      <button type="button" onClick={() => { setDraft(''); setOpen(false); }}>Cancel</button>
+    </form>
+  );
 }
 const OSIA_LOGO_URL = 'https://mma.prnewswire.com/media/2394623/OSIA_Logo.jpg';
 
@@ -1550,13 +1662,8 @@ function SecurityStatus() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/crypto/status`);
-      const data = await response.json();
-      if (data.success) {
-        setStatus(data.status);
-      } else {
-        setError(data.error || t('security.fetchError'));
-      }
+      const data = await osiaRequest('GET', '/crypto/status');
+      setStatus({ ...data, hsm: { ...data.hsm, initialized: data.hsm?.enabled } });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -1839,19 +1946,26 @@ function UinLookup() {
     setAuditData(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/uin/${uin}`);
-      const data = await response.json();
-
-      if (data.success) {
-        setUinData(data.uin);
-        const auditResponse = await fetch(`${API_BASE_URL}/uin/${uin}/audit`);
-        const auditData = await auditResponse.json();
-        if (auditData.success) {
-          setAuditData(auditData.audit);
-        }
-      } else {
-        setError(data.error || 'UIN not found');
-      }
+      const id = encodeURIComponent(uin);
+      const record = await osiaRequest('GET', `/uin/${id}`);
+      setUinData({
+        uin: record.uin,
+        status: record.status,
+        mode: record.mode,
+        scope: record.scope,
+        iat: record.createdAt,
+        claimed_by: record.claimedBy,
+        assigned_to_ref: record.assignedToRef
+      });
+      const events = await osiaRequest('GET', `/uin/${id}/audit`);
+      setAuditData((events || []).map((e) => ({
+        id: e.id,
+        event_type: e.eventType,
+        old_status: e.previousStatus,
+        new_status: e.newStatus,
+        actor_ref: e.actor,
+        created_at: e.timestamp
+      })));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -2210,77 +2324,44 @@ function AppContent() {
     setResult(null);
 
     try {
-      let options = { mode };
-
+      const { charset: charsetName, excludeAmbiguous: forceSafe } = UI_CHARSETS[charset] || UI_CHARSETS['A-Z0-9'];
+      const checksum = useChecksum ? (UI_CHECKSUMS[checksumAlgorithm] || 'ISO7064') : 'NONE';
+      let request;
       switch (mode) {
-        case 'foundational':
-        case 'random':
-          options = {
-            ...options,
-            length: parseInt(length),
-            charset,
-            excludeAmbiguous,
-          };
-          if (useChecksum) {
-            options.checksum = {
-              enabled: true,
-              algorithm: checksumAlgorithm
-            };
-          }
-          break;
-
         case 'structured':
-          options = {
-            ...options,
-            template,
-            values: {
-              R: regionCode,
-              Y: year,
-              F: facilityCode
-            },
-            randomSegments: {
-              N: { length: 5, charset: '0-9' }
-            }
+          request = {
+            mode: 'STRUCTURED',
+            ...templateToStructured(template, { R: regionCode, Y: year, F: facilityCode }, checksum),
+            checksum
           };
-          if (useChecksum) {
-            options.checksum = {
-              enabled: true,
-              algorithm: checksumAlgorithm
-            };
-          }
           break;
-
         case 'sector_token':
           if (!foundationalUin) {
             setError('Foundational UIN is required for sector token mode');
             setLoading(false);
             return;
           }
-          options = {
-            ...options,
-            foundationalUin,
+          request = {
+            mode: 'SECTOR',
             sector,
-            tokenLength: parseInt(tokenLength),
-            charset
+            baseUIN: foundationalUin,
+            length: parseInt(tokenLength),
+            charset: charsetName,
+            excludeAmbiguous: Boolean(forceSafe)
           };
           break;
+        default:
+          request = {
+            mode: mode === 'random' ? 'RANDOM' : 'FOUNDATIONAL',
+            length: parseInt(length),
+            charset: charsetName,
+            excludeAmbiguous: Boolean(excludeAmbiguous || forceSafe),
+            checksum
+          };
       }
 
-      const response = await fetch(`${API_BASE_URL}/generate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(options)
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        setResult(data.result);
-      } else {
-        setError(data.error || 'An error occurred');
-      }
+      const data = await osiaRequest('POST', '/generate', { body: request });
+      setResult(fromGenerateResponse(data, mode));
     } catch (err) {
       setError(err.message || 'Failed to connect to API server');
     } finally {
@@ -2398,6 +2479,7 @@ function AppContent() {
             </div>
           </div>
           <div className="header-actions">
+            <OperatorAccess />
             <LanguageSwitcher />
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
           </div>
@@ -2482,7 +2564,7 @@ function AppContent() {
                         <select value={useChecksum ? checksumAlgorithm : 'none'} onChange={(e) => { if(e.target.value === 'none') { setUseChecksum(false); } else { setUseChecksum(true); setChecksumAlgorithm(e.target.value); }}} className="input-sm">
                           <option value="none">{t('common.none')}</option>
                           <option value="iso7064">{t('generate.checksum.iso7064')}</option>
-                          <option value="modN">Mod N</option>
+                          <option value="luhn">Luhn (numeric)</option>
                           <option value="iso7064mod97">{t('generate.checksum.mod97')}</option>
                         </select>
                       </div>
