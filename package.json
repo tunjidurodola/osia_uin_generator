@@ -5,7 +5,7 @@
   "type": "module",
   "main": "src/uinGenerator.mjs",
   "engines": {
-    "node": ">=20.20.0 <21"
+    "node": ">=24.11.0 <25"
   },
   "scripts": {
     "test": "node src/test.mjs && node --test test/osia.unit.test.mjs test/security.unit.test.mjs",
@@ -39,7 +39,6 @@
     "yaml": "^2.9.1"
   },
   "overrides": {
-    "lodash": "^4.17.24",
-    "path-to-regexp": "^0.1.13"
+    "qs": "~6.16.2"
   }
 }
