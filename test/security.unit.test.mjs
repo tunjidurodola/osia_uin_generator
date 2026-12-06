@@ -240,6 +240,11 @@ describe('U4 persistent JWT signing key', () => {
     const expected = await calculateJwkThumbprint(await exportJWK(publicKey));
     const prev = process.env.OSIA_SIGNING_KEY;
     process.env.OSIA_SIGNING_KEY = pem.trim().replace(/\n/g, '\\n');
+    // Node 24 deprecates KeyObject.from() on a non-extractable CryptoKey (DEP0204);
+    // the warning fires once per process, so listen before the first signing.
+    const warnings = [];
+    const onWarn = (w) => warnings.push(w.code);
+    process.on('warning', onWarn);
     try {
       const r = { uin: 'TESTUIN0001', mode: 'RANDOM', issuedAt: new Date().toISOString(), issuer: 'https://issuer.test', infiniteLifetime: true };
       resetSigner();
@@ -249,7 +254,10 @@ describe('U4 persistent JWT signing key', () => {
       assert.equal(a.kid, expected);
       assert.equal(b.kid, expected);
       assert.equal(a.alg, 'ES256');
+      await new Promise((res) => setImmediate(res));
+      assert.ok(!warnings.includes('DEP0204'), 'signer must not pass a non-extractable CryptoKey to KeyObject.from');
     } finally {
+      process.off('warning', onWarn);
       if (prev === undefined) delete process.env.OSIA_SIGNING_KEY; else process.env.OSIA_SIGNING_KEY = prev;
       resetSigner();
     }
