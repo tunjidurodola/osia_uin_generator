@@ -952,12 +952,14 @@ components:
 
     ChecksumAlgorithm:
       type: string
-      enum: [NONE, ISO7064, ISO7064_MOD37_2, ISO7064_MOD97_10, LUHN, DAMM]
+      enum: [NONE, ISO7064, ISO7064_MOD37_2, ISO7064_MOD97_10, ISO7064_MOD1271_36, LUHN, DAMM]
       default: ISO7064_MOD37_2
       description: |
         Check-character algorithm appended to the identifier (ISO7064 aliases ISO7064_MOD37_2):
         - ISO7064_MOD37_2: one character from 0-9, A-Z, '*'
         - ISO7064_MOD97_10: two digits (02-98)
+        - ISO7064_MOD1271_36: two characters from 0-9, A-Z (OSIA 2.1 proposal P1); the whole string read as a
+          base-36 integer is congruent to 1 modulo 1271
         - LUHN, DAMM: one digit; the identifier body must be NUMERIC
 
     OutputFormat:
@@ -1156,8 +1158,34 @@ components:
           type: string
           maxLength: 128
           description: |
-            Foundational UIN from which to derive a sector token (required when mode is SECTOR;
-            never logged or exposed externally). The same baseUIN and sector always yield the same token.
+            Foundational UIN from which to derive a sector token (required when mode is SECTOR and
+            sectorProfile is HMAC_UIN_V1; never logged or exposed externally). The same baseUIN and
+            sector always yield the same token.
+        sectorProfile:
+          type: string
+          enum: [HMAC_UIN_V1, CID_HKDF_V2]
+          default: HMAC_UIN_V1
+          description: |
+            Derivation profile for SECTOR mode (OSIA 2.1 proposal P5).
+            - HMAC_UIN_V1: derived from baseUIN (the 2.0.0 behaviour).
+            - CID_HKDF_V2: derived from a random correlation identifier held in a separate register, never
+              from the foundational UIN; fixed 15-character output (13 + ISO7064_MOD1271_36) over the
+              33-character alphabet. Requires correlationId and iaid; baseUIN, charset and a different
+              length or checksum are rejected.
+        correlationId:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+          description: 128-bit correlation identifier, lower-case hex (sectorProfile CID_HKDF_V2 only; never logged)
+        iaid:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,64}$'
+          description: Issuing authority identifier bound into the derivation (sectorProfile CID_HKDF_V2 only)
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9999
+          default: 1
+          description: Rotation generation; a new generation yields a new, unlinked value (sectorProfile CID_HKDF_V2 only)
         issuer:
           type: string
           maxLength: 256

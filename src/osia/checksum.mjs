@@ -5,6 +5,9 @@
  *                              from 0-9, A-Z, '*'
  *   ISO7064_MOD97_10           pure ISO/IEC 7064 MOD 97-10, two check digits;
  *                              letters are expanded A=10 ... Z=35
+ *   ISO7064_MOD1271_36         pure ISO/IEC 7064 MOD 1271-36 (OSIA 2.1 proposal P1): two check
+ *                              characters from 0-9, A-Z; the full string, read as a base-36
+ *                              integer, is congruent to 1 modulo 1271
  *   LUHN                       ISO/IEC 7812-1 Luhn, one check digit, digits only
  *   DAMM                       Damm (totally anti-symmetric quasigroup of order
  *                              10), one check digit, digits only
@@ -57,6 +60,17 @@ export function mod97_10(input) {
   return String(98 - r).padStart(2, '0');
 }
 
+const BASE36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function mod1271_36(input) {
+  assertAlphanumeric(input, 'ISO7064_MOD1271_36');
+  let p = 0;
+  for (const ch of input) p = (p * 36 + BASE36.indexOf(ch)) % 1271;
+  p = (p * 36 * 36) % 1271; // two zero check positions
+  const c = (1271 + 1 - p) % 1271; // always < 36*36, so two digits suffice
+  return BASE36[Math.floor(c / 36)] + BASE36[c % 36];
+}
+
 export function luhn(input) {
   assertDigits(input, 'LUHN');
   let sum = 0;
@@ -85,6 +99,7 @@ const ALGORITHMS = {
   ISO7064: { length: 1, compute: mod37_2, alphabet: MOD37_ALPHABET },
   ISO7064_MOD37_2: { length: 1, compute: mod37_2, alphabet: MOD37_ALPHABET },
   ISO7064_MOD97_10: { length: 2, compute: mod97_10, alphabet: '0123456789' },
+  ISO7064_MOD1271_36: { length: 2, compute: mod1271_36, alphabet: BASE36 },
   LUHN: { length: 1, compute: luhn, alphabet: '0123456789', digitsOnly: true },
   DAMM: { length: 1, compute: damm, alphabet: '0123456789', digitsOnly: true }
 };

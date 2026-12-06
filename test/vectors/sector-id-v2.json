@@ -1,0 +1,147 @@
+{
+  "profile": "pocketone-sector-id",
+  "version": 2,
+  "note": "TEST VECTORS. The keys below are published test keys and protect nothing.",
+  "keys": {
+    "SECTOR_MASTER_SECRET": "TEST-ONLY/sector-master/0123456789abcdef",
+    "RP_PAIRWISE_KEY": "TEST-ONLY/rp-pairwise/0123456789abcdef"
+  },
+  "derivation": {
+    "v2": "prk = HMAC-SHA256(master, \"pocketone:sector-key:\"+sector); info = lp(\"myid/sector-id/v2\", cid, iaid, sector, generation, salt); okm = HKDF-Expand(prk, info, 26); 13 chars by rejection sampling (bytes >= 231 skipped, byte % 33 into 0123456789ABCDEFGHJKMNPQRSTUVWXYZ); value = sig + MOD 1271-36 check; both check chars must be in the alphabet else salt++ ; lp = 2-byte big-endian length || utf8",
+    "ppid": "prk = HMAC-SHA256(master, \"pocketone:rp-pairwise\"); info = lp(\"myid/ppid/v2\", mc_uuid, rp_org_uuid, salt); same mapping and check rule"
+  },
+  "check": [
+    {
+      "significant": "0000000000000",
+      "check": "01"
+    },
+    {
+      "significant": "0123456789ABC",
+      "check": "9V"
+    },
+    {
+      "significant": "ZZZZZZZZZZZZZ",
+      "check": "8G"
+    },
+    {
+      "significant": "K4R7T9X2M5P8W",
+      "check": "00"
+    }
+  ],
+  "sector": [
+    {
+      "input": {
+        "cid": "00112233445566778899aabbccddeeff",
+        "iaid": "NGA0000000001",
+        "sector": "tax",
+        "generation": 1
+      },
+      "v2": {
+        "value": "K7CZPMPSQW42SHX",
+        "saltCounter": 0
+      },
+      "v1": {
+        "value": "JEU3ZTUVQ9NHHXS",
+        "saltCounter": 0
+      }
+    },
+    {
+      "input": {
+        "cid": "00112233445566778899aabbccddeeff",
+        "iaid": "NGA0000000001",
+        "sector": "tax",
+        "generation": 2
+      },
+      "v2": {
+        "value": "RKPQBZXU736BXJ8",
+        "saltCounter": 0
+      },
+      "v1": {
+        "value": "SZK65SWXK9WRN0V",
+        "saltCounter": 1
+      }
+    },
+    {
+      "input": {
+        "cid": "00112233445566778899aabbccddeeff",
+        "iaid": "NGA0000000001",
+        "sector": "health",
+        "generation": 1
+      },
+      "v2": {
+        "value": "20T71QJS447V7HZ",
+        "saltCounter": 0
+      },
+      "v1": {
+        "value": "S0NEVRXPWUS8VDP",
+        "saltCounter": 0
+      }
+    },
+    {
+      "input": {
+        "cid": "a|b",
+        "iaid": "c",
+        "sector": "tax",
+        "generation": 1
+      },
+      "v2": {
+        "value": "76W0HMGDYVVGQ8X",
+        "saltCounter": 0
+      },
+      "v1": {
+        "value": "UWP8V3KU7XKN5FY",
+        "saltCounter": 0
+      }
+    },
+    {
+      "input": {
+        "cid": "a",
+        "iaid": "b|c",
+        "sector": "tax",
+        "generation": 1
+      },
+      "v2": {
+        "value": "EPRU7T54PW0ACKX",
+        "saltCounter": 0
+      },
+      "v1": {
+        "value": "UWP8V3KU7XKN5FY",
+        "saltCounter": 0
+      }
+    }
+  ],
+  "ppid": [
+    {
+      "input": {
+        "mc": "11111111-2222-4333-8444-555555555555",
+        "rp": "66666666-7777-4888-8999-aaaaaaaaaaaa"
+      },
+      "v2": "HYEU14RZ9QSU381",
+      "v1": "0N1R9CD7F7QVHCY"
+    },
+    {
+      "input": {
+        "mc": "11111111-2222-4333-8444-555555555555",
+        "rp": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+      },
+      "v2": "9XE77G8H5CMEKVH",
+      "v1": "KM9EM3DKYCF2M84"
+    },
+    {
+      "input": {
+        "mc": "m|x",
+        "rp": "o"
+      },
+      "v2": "5K0CGKHEFQBQP5R",
+      "v1": "U3K6DSZV217GNBP"
+    },
+    {
+      "input": {
+        "mc": "m",
+        "rp": "x|o"
+      },
+      "v2": "YGSTW5PXTB5WGBJ",
+      "v1": "U3K6DSZV217GNBP"
+    }
+  ]
+}

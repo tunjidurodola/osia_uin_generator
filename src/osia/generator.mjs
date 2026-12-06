@@ -378,10 +378,14 @@ export function canonicalize(value) {
  * canonical foundational UIN, expanded in counter mode and mapped onto the
  * charset by rejection sampling. The base UIN is never logged or returned.
  */
-function deriveSectorBody(baseUin, sector, length, charset) {
-  const secrets = { ...getConfig().sectorSecrets, ...getSectorSecrets() };
-  const key = secrets[sector];
+function sectorSecret(sector) {
+  const key = { ...getConfig().sectorSecrets, ...getSectorSecrets() }[sector];
   if (!key) throw new OsiaError(500, `no key is provisioned for sector ${sector}`);
+  return key;
+}
+
+function deriveSectorBody(baseUin, sector, length, charset) {
+  const key = sectorSecret(sector);
   const n = charset.length;
   const limit = 256 - (256 % n);
   let out = '';
@@ -399,6 +403,76 @@ function deriveSectorBody(baseUin, sector, length, charset) {
   return out;
 }
 
+// ─── SECTOR profile CID_HKDF_V2 (OSIA 2.1 proposal P5) ───────────────────────
+//
+// The pocketOne sectoral identifier, merged into OSIA. Unlike HMAC_UIN_V1 it is
+// derived from a random correlation identifier (cID) held in a separate register,
+// never from the foundational UIN: a leaked sector key plus a UIN list cannot relink
+// a population without the cID register, and vice versa.
+//
+//   prk  = HMAC-SHA256(sectorSecret, "pocketone:sector-key:" + sector)
+//   info = lp("myid/sector-id/v2", cid, iaid, sector, generation, salt)
+//   okm  = HKDF-Expand-SHA256(prk, info, 26)     (RFC 5869 §2.3, expand only)
+//   body = 13 characters of 0123456789ABCDEFGHJKMNPQRSTUVWXYZ by rejection sampling
+//   uin  = body + ISO7064_MOD1271_36 check; the check pair must also lie in the
+//          33-character alphabet, otherwise salt++ and derive again.
+// lp(x...) = for each field, a 2-byte big-endian length then its UTF-8 bytes (no
+// delimiter ambiguity, P-6). Conformance vectors: test/vectors/sector-id-v2.json.
+
+const CID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const CID_PROFILE = { sectorProfile: 'CID_HKDF_V2', length: 15, checksum: 'ISO7064_MOD1271_36' };
+
+function lp(...fields) {
+  return Buffer.concat(fields.flatMap((f) => {
+    const b = Buffer.from(String(f), 'utf8');
+    if (b.length > 0xffff) throw new RangeError('field too long');
+    const l = Buffer.alloc(2); l.writeUInt16BE(b.length);
+    return [l, b];
+  }));
+}
+
+function hkdfExpand(prk, info, length) {
+  const out = []; let t = Buffer.alloc(0);
+  for (let i = 1; out.length * 32 < length; i++) {
+    t = crypto.createHmac('sha256', prk).update(Buffer.concat([t, info, Buffer.from([i])])).digest();
+    out.push(t);
+  }
+  return Buffer.concat(out).subarray(0, length);
+}
+
+/** Derive a CID_HKDF_V2 value. Pure function of its inputs and `secret`. */
+export function deriveSectorCidV2({ cid, iaid, sector, generation = 1 }, secret) {
+  const prk = crypto.createHmac('sha256', secret).update(`pocketone:sector-key:${sector}`).digest();
+  for (let saltCounter = 0; saltCounter < 1000; saltCounter++) {
+    const okm = hkdfExpand(prk, lp('myid/sector-id/v2', cid, iaid, sector, generation, saltCounter), 26);
+    let body = '';
+    for (const b of okm) { if (body.length === 13) break; if (b < 231) body += CID_ALPHABET[b % 33]; }
+    if (body.length < 13) continue;
+    const check = computeCheck('ISO7064_MOD1271_36', body);
+    if ([...check].every((c) => CID_ALPHABET.includes(c))) return { value: body + check, saltCounter };
+  }
+  throw new OsiaError(500, 'sector token derivation did not converge');
+}
+
+function generateCidProfile(req, collector) {
+  if (req.baseUIN !== undefined) throw badRequest('baseUIN is not used with sectorProfile CID_HKDF_V2; supply correlationId');
+  if (!req.sector) throw badRequest('sector is required for SECTOR mode');
+  if (typeof req.correlationId !== 'string' || !/^[0-9a-f]{32}$/.test(req.correlationId)) {
+    throw badRequest('correlationId must be 32 lower-case hex characters (128 bits)');
+  }
+  if (typeof req.iaid !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(req.iaid)) {
+    throw badRequest('iaid is required (1-64 characters of A-Z a-z 0-9 . _ -)');
+  }
+  const generation = req.generation ?? 1;
+  if (!Number.isInteger(generation) || generation < 1 || generation > 9999) throw badRequest('generation must be an integer from 1 to 9999');
+  if (req.length !== undefined && req.length !== CID_PROFILE.length) throw badRequest(`length is fixed at ${CID_PROFILE.length} by sectorProfile CID_HKDF_V2`);
+  if (req.charset !== undefined || req.excludeAmbiguous !== undefined) throw badRequest('charset is fixed by sectorProfile CID_HKDF_V2');
+  if (req.checksum !== undefined && req.checksum !== CID_PROFILE.checksum) throw badRequest(`checksum is fixed at ${CID_PROFILE.checksum} by sectorProfile CID_HKDF_V2`);
+  const sector = resolveSector(req.sector);
+  const { value } = deriveSectorCidV2({ cid: req.correlationId, iaid: req.iaid, sector, generation }, sectorSecret(sector));
+  return { uin: value, mode: 'SECTOR', checksum: CID_PROFILE.checksum, sector, entropy: collector.provenance() };
+}
+
 // ─── Main entry point ────────────────────────────────────────────────────────
 
 /**
@@ -407,6 +481,13 @@ function deriveSectorBody(baseUin, sector, length, charset) {
  */
 export async function generateIdentifier(req, collector = new EntropyCollector()) {
   const mode = req.mode;
+
+  if (req.sectorProfile !== undefined && mode !== 'SECTOR') throw badRequest('sectorProfile is only valid in SECTOR mode');
+  if (req.sectorProfile !== undefined && !['HMAC_UIN_V1', 'CID_HKDF_V2'].includes(req.sectorProfile)) throw badRequest('unsupported sectorProfile');
+  if ((req.correlationId !== undefined || req.iaid !== undefined || req.generation !== undefined) && req.sectorProfile !== 'CID_HKDF_V2') {
+    throw badRequest('correlationId, iaid and generation require sectorProfile CID_HKDF_V2');
+  }
+  if (req.sectorProfile === 'CID_HKDF_V2') return generateCidProfile(req, collector);
 
   if (mode !== 'SECTOR' && (req.sector !== undefined || req.baseUIN !== undefined)) {
     throw badRequest('sector and baseUIN are only valid in SECTOR mode');

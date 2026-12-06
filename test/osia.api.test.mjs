@@ -311,6 +311,30 @@ describe('generation', () => {
     assert.ok(!JSON.stringify(a.body).includes('K7M2'));
   });
 
+  test('SECTOR profile CID_HKDF_V2: schema-valid, authenticated, never echoes cID or IAID', async () => {
+    const cid = '00112233445566778899aabbccddeeff';
+    const body = { mode: 'SECTOR', sectorProfile: 'CID_HKDF_V2', sector: 'health', correlationId: cid, iaid: 'NGA0000000001', generation: 1 };
+    const anon = await call('POST', '/generate', { body });
+    assert.equal(anon.status, 401, 'SECTOR is never anonymous');
+    const bearer = await token('uin.generate');
+    const a = await call('POST', '/generate', { body, token: bearer });
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    contract('generate', a);
+    assert.equal(a.body.uin.length, 15);
+    assert.equal(a.body.checksum, 'ISO7064_MOD1271_36');
+    assert.ok(verifyCheck('ISO7064_MOD1271_36', a.body.uin));
+    const raw = JSON.stringify(a.body);
+    assert.ok(!raw.includes(cid) && !raw.includes('NGA0000000001'));
+    const g2 = await call('POST', '/generate', { body: { ...body, generation: 2 }, token: bearer });
+    assert.notEqual(g2.body.uin, a.body.uin);
+    const v = await call('POST', '/validate', { body: { uin: a.body.uin, checksum: 'ISO7064_MOD1271_36' } });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    for (const bad of [{ ...body, baseUIN: 'ABC' }, { ...body, correlationId: 'nope' }, { ...body, charset: 'NUMERIC' }, { ...body, generation: 0 }, { mode: 'RANDOM', correlationId: cid }]) {
+      const r = await call('POST', '/generate', { body: bad, token: bearer });
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+  });
+
   test('STRUCTURED with administrative attributes', async () => {
     const res = await call('POST', '/generate', {
       body: {
